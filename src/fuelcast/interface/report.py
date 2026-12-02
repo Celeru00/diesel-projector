@@ -4,7 +4,7 @@ import pandas as pd
 
 from fuelcast.config import ASOF_DAY, REPORT_DIR
 from fuelcast.domain.advisor import PERSONAS, signed_peso
-from fuelcast.interface.display import (
+from fuelcast.interface.labels import (
     BASELINES,
     CONDITION_LABELS,
     DIRECTION_STYLE,

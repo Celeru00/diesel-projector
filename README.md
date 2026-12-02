@@ -1,153 +1,98 @@
-# fuelcast — Weekly Fuel Price Adjustment Predictor and Advisor
+# Weekly Fuel (Diesel) Price Adjustment Predictor and Advisor
 
-CMSC 170 project — Arranguez, Francis Reid N. & Guillermo, Roslyn Faith U.
+CMSC 170 project by Arranguez, Francis Reid N. and Guillermo, Roslyn Faith U.
 
-A hybrid decision-support system that forecasts the Philippines' Tuesday **diesel** price adjustment (₱/L). It then turns each forecast into advice for motorists, tricycle operators, and fleets.
+Fuel prices in the Philippines change every Tuesday, and people usually only find out a day or two before. Our system forecasts next Tuesday's diesel price adjustment (direction and size in ₱/L), then turns that forecast into advice for motorists, tricycle operators, and fleets.
 
-## Quick start
+## How to run
+
+You need [uv](https://docs.astral.sh/uv/) installed.
 
 ```bash
-uv sync
-uv run fuelcast run              # fetch data, run the full pipeline, write reports/report.md
-uv run fuelcast run --offline    # re-run on cached market data
-uv run fuelcast run --shock "Strait of Hormuz closure"   # force the geopolitical override
-uv run fuelcast evaluate --offline   # metrics, baseline comparison, failure analysis → reports/evaluation.md
-uv run fuelcast explain   # similar past weeks + regression weights behind the forecast
-uv run fuelcast advise --persona fleet --pred 1.8 --confidence 0.85
-uv run pytest
+make              # install, run the whole pipeline, then open the dashboard
+make dashboard    # open the dashboard again without re-running
+make evaluate     # re-run only the evaluation
+make test         # run the tests
 ```
 
-Or use the Makefile: `make`, `make offline`, `make evaluate`, `make explain`, `make test`, `make check`.
+If you have no internet, use `make offline` to re-run on the market data already downloaded. `make dashboard-browser` opens the dashboard in a web browser instead of a window.
 
-## Project structure
+## How it works
 
-The code follows clean architecture: four layers, each grouped by what it does. Dependencies point inward only. `domain` never imports from the other layers, so the AI logic has no network, file, or database code in it.
+We followed the three parts in our proposal.
 
-```
-src/fuelcast/
-├── config.py                 settings shared by every layer
-├── domain/                   the AI logic, pure functions, no I/O
-│   ├── cleaning.py           spike removal, gap filling, ₱/L conversion
-│   ├── features.py           Tuesday pricing windows, features, targets
-│   ├── models.py             k-NN, linear regression, hybrid, baselines
-│   ├── evaluation.py         walk-forward backtest and metrics
-│   ├── analysis.py           baseline significance tests, failure analysis
-│   └── advisor.py            expert system: rules and forward-chaining engine
-├── infrastructure/           talks to the outside world
-│   ├── market_data.py        Yahoo Finance download and cache
-│   ├── doe.py                loads and validates data/doe_adjustments.csv
-│   ├── database.py           SQLite read/write
-│   └── artifacts.py          saved model and report CSVs
-├── application/              use cases that wire domain and infrastructure together
-│   ├── pipeline.py           ingest → clean → features → evaluate → forecast → advise
-│   ├── stress.py             synthetic shock scenarios
-│   └── explain.py            why the latest forecast came out the way it did
-└── interface/                what the user sees
-    ├── cli.py                the fuelcast command
-    ├── display.py            terminal tables and panels
-    └── report.py             reports/*.md
-```
+### 1. Data ingestion
 
-## Pipeline
+Every Tuesday, the pipeline pulls:
 
-| Stage | Module | Output (SQLite `data/fuelcast.db`) |
-|---|---|---|
-| Ingestion | `infrastructure/market_data.py`, `infrastructure/doe.py` | `market_raw`, `doe_adjustments` |
-| Cleaning and normalization | `domain/cleaning.py` | `market_daily` |
-| Cycle alignment and features | `domain/features.py` | `cycles`, `features_<fuel>` |
-| Walk-forward evaluation | `domain/evaluation.py` | `backtest_<fuel>`, `metrics`, `reports/metrics.csv` |
-| Training and forecast | `domain/models.py` | `forecasts`, `data/model_<fuel>.pkl` |
-| Baseline comparison and failure analysis | `domain/analysis.py` | `baseline_comparison`, `failure_breakdown`, `failure_cases` (+ CSVs in `reports/`) |
-| Expert system | `domain/advisor.py` | `advice` |
-| Shock stress tests | `application/stress.py` | `stress_tests`, `reports/stress_tests.csv` |
-
-The stages are run in order by `application/pipeline.py`.
-
-### Data sources
-
-| Proposal input | Source used |
+| Proposal source | What we used |
 |---|---|
-| Brent crude futures | Yahoo Finance `BZ=F` |
-| MOPS Gasoil (diesel) | NYMEX ULSD `HO=F` (proxy) |
-| USD/PHP | Yahoo Finance `PHP=X` |
-| Past DOE adjustments | `data/doe_adjustments.csv` (you supply this) |
+| Brent crude futures | Yahoo Finance (`BZ=F`) |
+| MOPS quotes | NYMEX diesel futures (`HO=F`), because MOPS is paid data |
+| USD/PHP exchange rate | Yahoo Finance (`PHP=X`) |
+| Past DOE adjustments | `data/doe_adjustments.csv`, which we still need to fill in |
 
-MOPS (Platts Singapore) quotes are paywalled, so the closest free NYMEX diesel futures stand in for them.
+We line up the daily prices with each Tuesday adjustment, clean them (remove bad spikes, forward-fill holiday gaps), convert everything to pesos per liter, and save it in a SQLite database. From this we build the model inputs: the 5-day trends of Brent, diesel, and USD/PHP, how much diesel has already moved this week, Brent volatility, and the last 3 weeks' adjustments (lag features).
 
-### Training targets
+Until we have the DOE history, the past adjustments we train on are estimated from market prices: the change in the weekly average diesel price, in ₱/L, plus 12% VAT. Once `data/doe_adjustments.csv` is added (columns `effective_date,diesel`), the system uses the official figures instead.
 
-A Tuesday adjustment reflects the change in average MOPS between the two previous Monday–Friday windows, converted to ₱/L and with 12% VAT added.
+### 2. Predictive model
 
-- **With DOE data:** if `data/doe_adjustments.csv` exists (columns: `effective_date,diesel`, Tuesdays only; see the `.template.csv`), its official figures are used as targets.
-- **Without DOE data:** targets are proxy adjustments computed from the formula above and rounded to ₱0.05.
-- **Mixed:** weeks missing from the DOE file fall back to the proxy. The `target_source` column records which was used.
+- **k-Nearest Neighbors** finds the 7 past weeks that looked most like this week and averages what happened after them.
+- **Linear regression** fits the relationship between the inputs and the adjustment.
+- We combine the two into a **hybrid**. The weight of each model depends on how accurate it was on recent weeks.
 
-### Features (computed every Tuesday, one week before the adjustment)
+Each forecast gives a direction (hike, rollback, or no change), the size in ₱/L, a confidence level, and an 80% range.
 
-DOE adjustments take effect every Tuesday. On that day the system forecasts the following Tuesday's adjustment, using the first two days (Monday and Tuesday) of that adjustment's Monday–Friday pricing week. The cutoff day is configurable with `asof_weekday` in `config.py`.
+### 3. Expert system
 
-- `implied_partial`: average benchmark price so far this window minus last window's average, in ₱/L with VAT.
-- 5-day % trends for Brent, the fuel's benchmark, and USD/PHP.
-- 5-day Brent slope.
-- 20-day annualized Brent volatility.
-- Benchmark price versus its 20-day moving average.
-- The last 3 weekly adjustments (lags).
+A rule-based engine (forward chaining with production rules) turns the forecast into advice. It works in steps:
 
-### Models
+1. Rate the forecast's confidence (high, medium, low) and size (small, moderate, large).
+2. Lower the confidence if k-NN and linear regression disagree on direction.
+3. **Shock override:** in a geopolitical shock week, switch to cautious advice and widen the range. A shock is detected when Brent moves 8% or more in 5 days or volatility is unusually high, or it can be flagged by hand.
+4. Compute the peso impact for each persona: motorist 40 L/week, tricycle 25 L/week, fleet 5,000 L/week.
+5. Decide the timing: buy before Tuesday, wait for the rollback, or buy as usual.
+6. Write the advice for each persona.
 
-- k-NN regressor (k=7, distance-weighted, standardized features).
-- Linear regression.
-- **Hybrid:** a blend of the two. The weight comes from each model's error on the last 26 training weeks, using inverse squared MAE.
-- Baselines: persistence (repeats last week's adjustment) and majority class.
-
-Each prediction includes a direction (up, down, or flat; flat means within ±₱0.05), a confidence score, and an 80% interval.
-
-### Expert system
-
-A forward-chaining production-rule engine. Rules hold a salience and condition → action pairs, and each fired rule is recorded in a trace that explains the advice. Rule layers, from highest priority to lowest:
-
-1. Classify confidence and move size.
-2. Downgrade confidence when k-NN and linear regression disagree.
-3. **Shock override**: triggered when Brent moves ≥ 8% in 5 days, the volatility z-score is ≥ 2.5, or `--shock` is passed. It widens the forecast range and swaps normal timing advice for partial top-up / buy-as-needed advice.
-4. Weekly cost impact from each persona's volume (motorist 40 L, tricycle 25 L, fleet 5,000 L).
-5. Timing decision: buy before Tuesday, wait for the rollback, or buy as normal.
-6. Persona-specific actions and the headline.
+Every recommendation shows the rules that fired, so you can see how it reached its decision.
 
 ## Evaluation
 
-Expanding-window walk-forward, starting with 104 weeks of training and predicting each later week out of sample. Metrics:
+As in the proposal, we compare the models against a persistence baseline (repeat last week's adjustment) and a majority-class baseline (always guess the most common direction). We use directional accuracy, precision/recall, MAE, and RMSE.
 
-- Directional accuracy
-- Macro and per-class precision/recall
-- MAE and RMSE
-- Interval coverage
+We tested on 353 weeks. For each week, the model was trained only on the weeks before it. These results are from our latest run (December 2, 2026):
 
-Each is reported for all weeks and for shock weeks only. See `reports/report.md`.
+| Model | Direction correct | MAE (₱/L) | RMSE (₱/L) |
+|---|---:|---:|---:|
+| Hybrid | 80.2% | 0.81 | 1.29 |
+| Linear regression | 80.5% | 0.80 | 1.32 |
+| k-NN | 73.1% | 1.12 | 1.77 |
+| Persistence baseline | 53.0% | 2.26 | 3.52 |
+| Majority-class baseline | 51.0% | 1.90 | 2.79 |
 
-### Baseline comparison
+We also looked at where the model fails. Most of its misses happen when prices turn around later in the week, after our Tuesday forecast was made.
 
-Each learned model is paired week-by-week with each baseline and compared on:
+For shock-case stress testing, we distort the last 5 days of real prices (Brent +15%, Brent −20%, peso −4%, a diesel-only spike) and check that the forecast and the advice respond sensibly.
 
-- Skill scores: 1 − model MAE (or RMSE) ÷ baseline MAE (or RMSE).
-- Gain in directional accuracy.
-- Win rate: share of weeks the model's error is smaller.
-- Diebold–Mariano test on squared errors.
-- Exact McNemar test on directional hits.
+The full results are in `reports/report.md` and `reports/evaluation.md`, and in the dashboard.
 
-### Failure analysis
+## Differences from the proposal
 
-A failure is a week where the model got the direction wrong, or got it right but missed by more than max(2×MAE, ₱0.50). The analysis:
+- **Diesel only.** The proposal also lists gasoline and kerosene. We focused on diesel, which is in our title and is what transport operators and fleets use.
+- **No DOE history yet.** DOE has no downloadable dataset, so for now the targets are estimated, and our accuracy is likely higher than it would be against the official figures.
+- **MOPS replaced by NYMEX diesel futures**, since MOPS is not free.
+- **Not yet scheduled to run automatically** every week. It runs with one command.
 
-- Tags every week with conditions: shock week, turning point (direction changed from last week), near-flat move (≤ ₱0.25), large move (≥ ₱1.50), high confidence (≥ 0.75), and late reversal (prices turned after the Tuesday cutoff).
-- Reports the failure rate under each condition.
-- Lists the worst failures, each with a likely cause.
+## Project folders
 
-## Tests
-
-`tests/` contains 76 tests:
-
-| File | Covers |
-|---|---|
-| `test_pipeline.py` | The core pipeline: cleaning, unit conversion, features, models, and the rule engine |
-| `test_baselines.py` | Baseline behaviour, metric correctness, significance tests, models vs baselines, no lookahead |
-| `test_failure_cases.py` | Failure diagnosis, bad or missing inputs, and robustness (tiny or constant data, holidays, network errors, persona and shock combinations) |
+```
+src/fuelcast/
+├── domain/           the AI: cleaning, features, models, evaluation, expert system
+├── infrastructure/   getting data in and saving results (Yahoo Finance, DOE file, database)
+├── application/      runs the steps in order
+└── interface/        the command line, reports, and dashboard
+tests/                automated tests
+docs/                 progress update, demo script, code walkthrough
+reports/              generated results
+```

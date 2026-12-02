@@ -1,132 +1,65 @@
-# Progress Update — as of November 25, 2026
+# Progress Update (as of November 25, 2026)
 
 **Project:** Weekly Fuel (Diesel) Price Adjustment Predictor and Advisor
 **Proponents:** Arranguez, Francis Reid N. & Guillermo, Roslyn Faith U.
-**Current phase:** End of Week 5 (Evaluate). Next: Week 6 (report, README, demo, log)
+**Current phase:** Week 5 (Evaluate) is done. We are now on Week 6 (report, README, demo, log).
 
 ## Summary
 
-The system runs end to end with one command:
+Our system now runs from start to finish with one command. It downloads the market data, builds the features, trains k-NN and linear regression, forecasts next Tuesday's diesel adjustment, and gives advice for motorists, tricycle operators, and fleets through the expert system. We have also finished the evaluation against the two baselines.
 
-1. It downloads daily market data (Brent crude, diesel futures, USD/PHP).
-2. It aligns the data to each Tuesday price adjustment and builds features.
-3. It trains two techniques: k-Nearest Neighbors and linear regression.
-4. **Every Tuesday**, when DOE's new prices take effect, it forecasts the **following Tuesday's diesel** price adjustment (₱/L), one week ahead.
-5. A rule-based expert system turns the forecast into advice for motorists, tricycle operators, and fleets.
-
-Evaluation is complete. It covers 352 weeks of walk-forward testing, two baselines with significance tests, a failure analysis, and 76 automated tests, all passing.
-
-**Main open issue:** the model is trained and scored on _estimated_ adjustments, not official DOE figures. Collecting the DOE history is the top task for the final week (see Risks).
+Our main open issue is that we still don't have the official DOE adjustment history, so we are training and testing on estimated adjustments for now.
 
 ## Status by week
 
-| Week         | Planned focus                                             | Status                   | What was delivered                                                                                                 |
-| ------------ | --------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| Oct 22–28    | Form pair, choose problem and techniques, write proposal  | ✅ Done                  | Proposal submitted. Techniques: k-NN + linear regression (prediction) and a production-rule expert system (advice) |
-| Oct 29–Nov 4 | Gather or build the data; set up repository and baseline  | ✅ Done, with deviations | See the list below                                                                                                 |
-| Nov 5–11     | Implement the core technique                              | ✅ Done                  | See the list below                                                                                                 |
-| Nov 12–18    | Add the second technique; get one path working end to end | ✅ Done                  | See the list below                                                                                                 |
-| Nov 19–25    | Evaluate: test cases, baseline comparison, failure cases  | ✅ Done                  | See the list below                                                                                                 |
-| Nov 26–Dec 2 | Report, README, demo rehearsal, log                       | 🔄 In progress           | See the list below                                                                                                 |
+| Week | Planned | Status |
+|---|---|---|
+| Oct 22–28 | Proposal | ✅ Done |
+| Oct 29–Nov 4 | Data, repository, baseline | ✅ Done (with changes, see below) |
+| Nov 5–11 | Core technique | ✅ Done |
+| Nov 12–18 | Second technique, end to end | ✅ Done |
+| Nov 19–25 | Evaluation: test cases, baseline comparison, failure cases | ✅ Done |
+| Nov 26–Dec 2 | Report, README, demo rehearsal, log | 🔄 In progress |
 
-**Oct 29–Nov 4 (data, repository, baselines):**
+**Oct 29–Nov 4.** We set up the data pipeline using daily Brent, diesel futures, and USD/PHP data from 2018 onward. We clean the data, convert it to ₱/L, and store it in a SQLite database. We also built the two baselines from the proposal: persistence and majority class.
 
-- Data ingestion from Yahoo Finance: 8 years of daily data, 2018 to present.
-- Cleaning: weekend rows dropped, gaps forward-filled, isolated spikes removed using a median-absolute-deviation check, all prices converted to ₱/L.
-- SQLite database (`data/fuelcast.db`).
-- Two baselines: persistence (repeat last week's adjustment) and majority class (always predict the most common direction).
-- Deviations from the proposal are covered under "Deviations from the proposal".
+**Nov 5–11.** We implemented k-NN (k = 7) on 10 features: the 5-day trends from the proposal, how much diesel has moved so far in the pricing week, Brent volatility, and the last 3 weeks' adjustments. It predicts the direction, the size in ₱/L, a confidence level, and a range.
 
-**Nov 5–11 (core technique):** k-NN regressor.
+**Nov 12–18.** We added linear regression and combined both models into a hybrid. We also built the expert system, with production rules for each persona and an override for geopolitical shock weeks. The whole pipeline now runs with `make`.
 
-- Uses standardized features, k = 7, and distance weighting.
-- Inputs are 10 features: the price change implied so far in the pricing week, 5-day trends in Brent, the diesel benchmark price, and USD/PHP, Brent's slope and volatility, and the last 3 weeks' adjustments.
-- Outputs the direction, the size in ₱/L, a confidence score, and an 80% prediction interval.
+**Nov 19–25.** We tested the models on 352 past weeks, compared them with both baselines, looked at the weeks where the model fails, and ran shock stress tests. We wrote 76 automated tests.
 
-**Nov 12–18 (second technique, end to end):**
+**Nov 26–Dec 2.** So far, we have written the README, generated reports, written the demo script, and built a dashboard that shows the forecast, charts, evaluation, and advice in one window. We still need to finish the final report, rehearse the demo, and fill in the log.
 
-- **Linear regression**, plus a **hybrid** that blends it with k-NN. The blend weight is learned from each model's error over the last 26 weeks of training data.
-- **Expert system:**
-  - A forward-chaining rule engine with salience (priority) ordering and an explanation trace.
-  - Persona rules for motorists, tricycle operators, and fleets.
-  - A shock-week override, triggered by a Brent move of 8% or more in 5 days, a volatility z-score of 2.5 or more, or a manual flag.
-- The whole pipeline runs with one command (`make` / `fuelcast run`).
+## Results so far
 
-**Nov 19–25 (evaluation):**
+| Model | Direction correct | MAE (₱/L) | RMSE (₱/L) |
+|---|---:|---:|---:|
+| Hybrid | 80.1% | 0.81 | 1.29 |
+| Linear regression | 80.4% | 0.81 | 1.32 |
+| k-NN | 73.0% | 1.12 | 1.76 |
+| Persistence baseline | 52.8% | 2.26 | 3.53 |
+| Majority-class baseline | 51.1% | 1.89 | 2.77 |
 
-- Walk-forward backtest over 352 weeks.
-- Comparison against both baselines, with Diebold–Mariano and McNemar significance tests.
-- Failure analysis by condition, plus a list of the 20 worst weeks with likely causes.
-- Four synthetic shock stress tests.
-- 76 automated tests.
+- The hybrid has 57–64% less error than the baselines, and the difference is statistically significant.
+- Linear regression alone is about as accurate as the hybrid. k-NN still helps: when the two disagree, the advisor lowers its confidence, and k-NN lets us show the similar past weeks behind a forecast.
+- **Where it fails:** the model gets the direction right only 9% of the time when prices turn around after Tuesday, since it only sees 2 of the 5 pricing days. It also struggles when the actual change is tiny (44%).
+- **Confidence is useful:** when the model is confident, it is right 94% of the time, compared with 54% otherwise. That is why the advisor says "buy as usual" when confidence is low.
 
-**Nov 26–Dec 2 (in progress):**
+We forecast on Tuesday because that is when DOE's new prices take effect, which gives users a full week to plan. Forecasting later in the week would be more accurate (about 94% on Thursday), but would give users less time to act.
 
-- Done so far: README, formatted terminal output (tables and panels), auto-generated result reports (`reports/`), and a demo script (`docs/DEMO.md`).
-- Remaining: final written report, demo rehearsal, filling in the log.
+## Changes from the proposal
 
-## Results so far (walk-forward, 352 weeks)
+1. **Diesel only.** The proposal also mentions gasoline and kerosene. We kept to diesel, which matches our title.
+2. **DOE history.** DOE has no downloadable dataset, so we estimate past adjustments from market prices for now. The system already uses the official figures once we add them to `data/doe_adjustments.csv`.
+3. **MOPS.** MOPS quotes are paid, so we use NYMEX diesel futures instead.
+4. **Weekly automation.** The pipeline runs with one command but is not yet scheduled.
+5. **Shock detection** is based on market moves or a manual flag, not news.
 
-| Model                | Directional accuracy | Macro precision | Macro recall | MAE (₱/L) | RMSE (₱/L) |
-| -------------------- | -------------------- | --------------- | ------------ | --------- | ---------- |
-| Hybrid               | 80.1%                | 0.63            | 0.63         | 0.81      | 1.29       |
-| Linear regression    | 80.4%                | 0.63            | 0.63         | 0.81      | 1.32       |
-| k-NN                 | 73.0%                | 0.56            | 0.56         | 1.12      | 1.76       |
-| Persistence baseline | 52.8%                | 0.39            | 0.39         | 2.26      | 3.53       |
-| Majority baseline    | 51.1%                | 0.32            | 0.34         | 1.89      | 2.77       |
+## Next steps (Nov 26–Dec 2)
 
-**Against the baselines:**
-
-- The hybrid model cuts average error by 57–64% compared with the two baselines.
-- It has the smaller error in 77–80% of weeks.
-- Both significance tests give p < 0.001.
-
-**Failure analysis (hybrid model):**
-
-| Condition                                       | Directional accuracy                                   |
-| ----------------------------------------------- | ------------------------------------------------------ |
-| All weeks                                       | 80.1%                                                  |
-| Near-flat weeks (actual move within ±₱0.25)     | 44.4%                                                  |
-| Late reversals (prices turned after Tuesday)    | 8.6% (58 weeks)                                        |
-| Direction changed from last week                | 69.3%                                                  |
-| High-confidence predictions (≥ 0.75)            | 93.6%                                                  |
-| Lower-confidence predictions                    | 53.8%                                                  |
-| Shock weeks                                     | 94.0% (but the failure rate rises from 27.2% to 36.0%) |
-
-- The biggest failure mode is a reversal later in the pricing week. The forecast sees only Monday and Tuesday, so a turnaround from Wednesday to Friday is invisible to it.
-- Near-flat weeks are the next weakest, because up versus down is close to noise.
-- The confidence score is well calibrated (93.6% vs 53.8%), so the advisor can use it to tell users when not to act.
-- The 80% interval contained the actual value 74% of the time, slightly below target. The ranges are a little too narrow for a full week ahead.
-
-**Effect of forecasting on Tuesday:** forecasting one week ahead costs accuracy compared with a Thursday cutoff, which sees 4 of the 5 pricing days:
-
-| Forecast made on | Pricing days known | Directional accuracy | MAE (₱/L) |
-| ---------------- | ------------------ | -------------------- | --------- |
-| Tuesday (chosen) | 2 of 5             | 80.1%                | 0.81      |
-| Thursday         | 4 of 5             | 93.8%                | 0.21      |
-
-Tuesday was chosen because DOE adjustments take effect every Tuesday. Forecasting on that same day gives users a full week of lead time.
-
-**Finding about the two techniques:** linear regression is still more accurate than k-NN, and the learned blend gives k-NN a **26%** weight (up from 3% with a Thursday cutoff). With only two days of the pricing week known, the most similar past weeks carry more useful information. k-NN also contributes:
-
-- A disagreement check: when the two models disagree on direction, the advisor lowers its confidence.
-- An explanation: it shows the most similar past weeks (`fuelcast explain`).
-
-## Deviations from the proposal
-
-0. **Scope:** narrowed to **diesel only**, matching the proposal's title. Gasoline and kerosene were removed from the pipeline.
-
-1. **DOE adjustment history:** DOE does not publish a downloadable dataset, so the training target is estimated from market data. The estimate is the change in the weekly average benchmark price, converted to ₱/L, with 12% VAT. The pipeline already accepts the official figures (`data/doe_adjustments.csv`) and uses them in place of the estimates wherever they are available.
-2. **MOPS quotes:** Platts MOPS Gasoil is paywalled, so NYMEX ULSD diesel futures (`HO=F`) are used as a substitute.
-3. **Automated weekly run:** the pipeline runs with one command but is not yet scheduled to run automatically each week.
-4. **Geopolitical shock detection:** shocks are detected from market moves, or flagged manually with `--shock "reason"`. There is no news feed.
-
-## Risks and next steps (Nov 26–Dec 2)
-
-| Priority     | Task                                                                                    | Why it matters                                                                                                                                                                      |
-| ------------ | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1            | Collect official DOE weekly adjustments (at least 1–2 years) and re-run `make evaluate` | Current accuracy is measured against estimates built from the same market data as the features, so it is optimistic. The proposal promises evaluation against official DOE updates. |
-| 2            | Write the final report                                                                  | Required deliverable                                                                                                                                                                |
-| 3            | Rehearse the demo (`docs/DEMO.md`)                                                      | Required deliverable                                                                                                                                                                |
-| 4            | Fill in the project log                                                                 | Required deliverable                                                                                                                                                                |
-| 5 (optional) | Schedule the weekly run (cron)                                                          | Completes the "automated weekly pipeline" in the proposal                                                                                                                           |
+1. Collect at least 1–2 years of official DOE diesel adjustments and re-run the evaluation. Our current accuracy is measured against estimates, so it is probably too optimistic.
+2. Write the final report.
+3. Rehearse the demo (`docs/DEMO.md`).
+4. Fill in the log.
+5. If there is time: schedule the pipeline to run every Tuesday.

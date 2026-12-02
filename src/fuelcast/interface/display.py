@@ -1,5 +1,3 @@
-import re
-
 import pandas as pd
 from rich import box
 from rich.console import Console, Group
@@ -10,96 +8,25 @@ from rich.text import Text
 
 from fuelcast.config import ASOF_DAY
 from fuelcast.domain.advisor import PERSONAS, signed_peso
+from fuelcast.interface.labels import (
+    BASELINES,
+    CONDITION_LABELS,
+    DIRECTION_STYLE,
+    FEATURE_LABELS,
+    MODEL_LABELS,
+    SCENARIO_LABELS,
+    TIMING_LABELS,
+    conf_text,
+    date_text,
+    pct,
+    peso,
+    pvalue,
+    rule_name,
+    signed,
+    signed_pct,
+)
 
 console = Console()
-
-MODEL_LABELS = {
-    "hybrid": "Hybrid (k-NN + LR)",
-    "linreg": "Linear regression",
-    "knn": "k-NN",
-    "persistence": "Baseline: persistence",
-    "majority": "Baseline: majority class",
-}
-BASELINES = {"persistence", "majority"}
-
-TIMING_LABELS = {
-    "buy_before": "Buy before Tuesday",
-    "wait": "Wait for the rollback",
-    "normal": "Buy as usual",
-    "shock_partial_topup": "Partial top-up only (shock)",
-    "shock_buy_as_needed": "Buy only as needed (shock)",
-}
-
-SCENARIO_LABELS = {
-    "baseline": "Actual market (no change)",
-    "brent_spike_15": "Brent +15% over 5 days",
-    "brent_crash_20": "Brent −20% over 5 days",
-    "peso_slide_4": "Peso weakens 4%",
-    "diesel_squeeze": "Diesel-only spike (+18%)",
-}
-
-CONDITION_LABELS = {
-    "all weeks": "All weeks",
-    "shock=yes": "Shock weeks",
-    "shock=no": "Normal weeks",
-    "turning_point=yes": "Direction changed from last week",
-    "turning_point=no": "Same direction as last week",
-    "near_flat=yes": "Near-flat moves (≤ ₱0.25)",
-    "near_flat=no": "Clear moves (> ₱0.25)",
-    "large_move=yes": "Large moves (≥ ₱1.50)",
-    "large_move=no": "Small or moderate moves",
-    "high_confidence=yes": "High-confidence forecasts (≥ 75%)",
-    "high_confidence=no": "Lower-confidence forecasts",
-    "late_reversal=yes": f"Prices reversed after {ASOF_DAY}",
-    "late_reversal=no": "No late reversal",
-}
-
-FEATURE_LABELS = {
-    "implied_partial": ("Price change so far this week", "₱/L"),
-    "bench_trend5_pct": ("Diesel benchmark, 5-day trend", "%"),
-    "brent_trend5_pct": ("Brent crude, 5-day trend", "%"),
-    "brent_slope5": ("Brent crude, 5-day slope", "$/day"),
-    "fx_trend5_pct": ("USD/PHP, 5-day trend", "%"),
-    "brent_vol20": ("Brent 20-day volatility", "%/yr"),
-    "bench_vs_ma20_pct": ("Diesel vs its 20-day average", "%"),
-    "lag1": ("Adjustment 1 week ago", "₱/L"),
-    "lag2": ("Adjustment 2 weeks ago", "₱/L"),
-    "lag3": ("Adjustment 3 weeks ago", "₱/L"),
-}
-
-DIRECTION_STYLE = {"up": ("▲ PRICE HIKE", "bold red"), "down": ("▼ ROLLBACK", "bold green"), "flat": ("■ NO CHANGE", "bold yellow")}
-
-
-def pct(x: float, digits: int = 1) -> str:
-    return "—" if pd.isna(x) else f"{x * 100:.{digits}f}%"
-
-
-def peso(x: float) -> str:
-    return "—" if pd.isna(x) else signed_peso(x)
-
-
-def signed(x: float, digits: int = 2) -> str:
-    return f"{'+' if x > 0 else '−' if x < 0 else '±'}{abs(x):.{digits}f}"
-
-
-def signed_pct(x: float) -> str:
-    return "—" if pd.isna(x) else f"{'+' if x > 0 else '−' if x < 0 else '±'}{abs(x):.1f}%"
-
-
-def conf_text(c: float) -> str:
-    return ">99%" if c >= 0.995 else f"{c * 100:.0f}%"
-
-
-def pvalue(p: float) -> str:
-    return "—" if pd.isna(p) else "< 0.001" if p < 0.001 else f"{p:.3f}"
-
-
-def date_text(d) -> str:
-    return pd.Timestamp(d).strftime("%a, %b %d, %Y").replace(" 0", " ")
-
-
-def rule_name(name: str) -> str:
-    return re.sub(r"-\d+$", "", name)
 
 
 def section(title: str) -> None:

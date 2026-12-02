@@ -54,6 +54,12 @@ def cmd_advise(args) -> None:
     display.console.print(display.advice_panel(asdict(a)))
 
 
+def cmd_dashboard(args) -> None:
+    from fuelcast.interface.dashboard.window import launch
+
+    launch(browser=args.browser)
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="fuelcast", description="Weekly Philippine diesel price adjustment predictor and advisor")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -77,6 +83,9 @@ def main(argv=None) -> None:
     a.add_argument("--liters", type=float, help="Weekly diesel use in liters")
     a.add_argument("--shock", help="Force the shock override with this reason")
     a.set_defaults(func=cmd_advise)
+    d = sub.add_parser("dashboard", help="Open the dashboard window with charts, forecast, evaluation, and the advisor")
+    d.add_argument("--browser", action="store_true", help="Open in the web browser instead of a desktop window")
+    d.set_defaults(func=cmd_dashboard)
     args = ap.parse_args(argv)
     args.func(args)
 

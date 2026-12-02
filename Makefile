@@ -1,11 +1,11 @@
-.PHONY: all install run offline shock quick evaluate explain advise test lint format check report clean
+.PHONY: all install run offline shock quick evaluate explain advise dashboard dashboard-browser test lint format check report clean
 
 PERSONA ?= motorist
 PRED ?= 1.0
 CONFIDENCE ?= 0.8
 REASON ?= Geopolitical shock
 
-all: install run
+all: install run dashboard
 
 install:
 	uv sync
@@ -30,6 +30,12 @@ explain:
 
 advise:
 	uv run fuelcast advise --persona $(PERSONA) --pred $(PRED) --confidence $(CONFIDENCE)
+
+dashboard:
+	uv run fuelcast dashboard
+
+dashboard-browser:
+	uv run fuelcast dashboard --browser
 
 test:
 	uv run pytest -q

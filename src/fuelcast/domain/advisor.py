@@ -51,12 +51,12 @@ def _set(**kv):
 def _lower_conf(wm):
     wm["confidence_level"] = {"high": "medium", "medium": "low", "low": "low"}[wm["confidence_level"]]
     wm["conf_downgraded"] = True
-    _add(wm, "notes", "k-NN and linear regression disagree on direction, so confidence was lowered one step.")
+    _add(wm, "notes", "Our two forecasting methods disagree on whether prices will go up or down, so take this forecast with extra caution.")
 
 
 def _shock_mode(wm):
     wm["mode"] = "shock"
-    _add(wm, "notes", f"Shock week detected ({wm['shock_reason']}). Market moves may outrun the model.")
+    _add(wm, "notes", f"Unusual market week ({wm['shock_reason']}). Prices may move more than expected.")
     wm["low"] = min(wm["low"], wm["pred"] - abs(wm["pred"]) * 0.5 - 0.5)
     wm["high"] = max(wm["high"], wm["pred"] + abs(wm["pred"]) * 0.5 + 0.5)
 
@@ -141,12 +141,12 @@ PERSONA_RULES = [
         lambda f: f["persona"] == "fleet" and f.get("mode") == "shock",
         lambda f: _add(f, "actions", "Turn on fuel-surcharge or price-escalation clauses, and review routes to cut idle and empty-run fuel."),
     ),
-    Rule("all-low-confidence", 30, lambda f: f.get("confidence_level") == "low", lambda f: _add(f, "notes", "Low confidence: the forecast range crosses zero or past similar weeks were mixed.")),
+    Rule("all-low-confidence", 30, lambda f: f.get("confidence_level") == "low", lambda f: _add(f, "notes", "This forecast is uncertain: prices could still go either way.")),
     Rule(
         "all-large-move",
         30,
         lambda f: f.get("size") == "large" and f.get("mode") != "shock",
-        lambda f: _add(f, "notes", "This is a large move compared with typical weekly adjustments (usually under ₱1.50/L)."),
+        lambda f: _add(f, "notes", "This is a bigger change than usual. Most weekly changes are under ₱1.50 per liter."),
     ),
     Rule("emit-headline", 10, lambda f: "headline" not in f and "timing" in f, _headline),
 ]
