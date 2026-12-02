@@ -14,7 +14,30 @@ from fuelcast.domain.models import HybridModel
 from fuelcast.infrastructure import database as db
 from fuelcast.infrastructure.artifacts import save_model, write_csv
 from fuelcast.infrastructure.doe import load_doe
+from fuelcast.infrastructure.doe_scraper import merge_into_csv, scrape
 from fuelcast.infrastructure.market_data import fetch_market, load_cached_market
+
+
+def stage_doe(offline: bool = False) -> dict:
+    if offline:
+        return {"refreshed": False, "error": None, "found": 0, "skipped": []}
+    try:
+        result = scrape()
+        merge_into_csv(result.rows)
+    except Exception as e:
+        return {"refreshed": False, "error": f"{type(e).__name__}: {e}", "found": 0, "skipped": []}
+    return {"refreshed": True, "error": None, "found": len(result.rows), "skipped": result.skipped}
+
+
+def doe_summary(frames: dict[str, pd.DataFrame], status: dict | None = None) -> dict:
+    frame = next(iter(frames.values()))
+    weeks = frame.index[frame["target_source"] == "doe"]
+    return {
+        "weeks": len(weeks),
+        "first": weeks.min() if len(weeks) else None,
+        "last": weeks.max() if len(weeks) else None,
+        "status": status or {"refreshed": False, "error": None, "found": 0, "skipped": []},
+    }
 
 
 def stage_ingest(offline: bool = False, start: str = SETTINGS.start) -> tuple[pd.DataFrame, pd.DataFrame | None]:
@@ -54,13 +77,29 @@ def stage_evaluate(frames: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, dict[
         backtests[fuel] = bt
         db.write_table(bt, f"backtest_{fuel}", index=False)
         bt_shock = bt["effective_date"].map(shock_mask(frame)).fillna(False).astype(bool)
-        s = summarize(bt, bt_shock)
+        bt_doe = bt["effective_date"].map(frame["target_source"] == "doe").fillna(False).astype(bool)
+        s = summarize(bt, bt_shock, bt_doe)
         s.insert(0, "fuel", fuel)
         summaries.append(s)
     out = pd.concat(summaries, ignore_index=True)
     db.write_table(out, "metrics", index=False)
     write_csv(out, "metrics")
     return out, backtests
+
+
+def stage_doe_check(frames: dict[str, pd.DataFrame], backtests: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    tables = []
+    for fuel, frame in frames.items():
+        official = frame.loc[frame["target_source"] == "doe", ["target", "estimate"]].rename(columns={"target": "doe"})
+        bt = backtests[fuel]
+        forecast = bt[bt["model"] == "hybrid"].set_index("effective_date")["pred"].rename("forecast")
+        t = official.join(forecast, how="left").round(2).reset_index().rename(columns={"index": "effective_date"})
+        t.insert(0, "fuel", fuel)
+        tables.append(t)
+    out = pd.concat(tables, ignore_index=True)
+    db.write_table(out, "doe_check", index=False)
+    write_csv(out, "doe_check")
+    return out
 
 
 def stage_analysis(backtests: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
@@ -129,19 +168,24 @@ def stage_advise(forecasts: pd.DataFrame, personas=tuple(PERSONAS), shock_overri
 
 
 def run_evaluation(offline: bool = True) -> dict:
+    status = stage_doe(offline)
     raw, doe = stage_ingest(offline)
     daily, clean_report = stage_clean(raw)
     frames = stage_features(daily, doe)
     metrics, backtests = stage_evaluate(frames)
-    return {"metrics": metrics, "analysis": stage_analysis(backtests), "doe_loaded": doe is not None}
+    stage_doe_check(frames, backtests)
+    return {"metrics": metrics, "analysis": stage_analysis(backtests), "doe": doe_summary(frames, status)}
 
 
 def run_all(offline: bool = False, shock_override: str | None = None, evaluate: bool = True, stress: bool = True) -> dict:
+    status = stage_doe(offline)
     raw, doe = stage_ingest(offline)
     daily, clean_report = stage_clean(raw)
     frames = stage_features(daily, doe)
     metrics, backtests = stage_evaluate(frames) if evaluate else (None, None)
     analysis = stage_analysis(backtests) if evaluate else None
+    if evaluate:
+        stage_doe_check(frames, backtests)
     forecasts = stage_train_predict(frames)
     advice = stage_advise(forecasts, shock_override=shock_override)
     stress_df = stage_stress(raw, doe) if stress else None
@@ -153,5 +197,5 @@ def run_all(offline: bool = False, shock_override: str | None = None, evaluate: 
         "forecasts": forecasts,
         "advice": advice,
         "stress": stress_df,
-        "doe_loaded": doe is not None,
+        "doe": doe_summary(frames, status),
     }

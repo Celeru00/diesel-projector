@@ -1,4 +1,4 @@
-.PHONY: all install run offline shock quick evaluate explain advise dashboard dashboard-browser test lint format check report clean
+.PHONY: all install run offline shock quick evaluate explain advise dashboard dashboard-browser doe test lint format check report clean
 
 PERSONA ?= motorist
 PRED ?= 1.0
@@ -30,6 +30,9 @@ explain:
 
 advise:
 	uv run fuelcast advise --persona $(PERSONA) --pred $(PRED) --confidence $(CONFIDENCE)
+
+doe:
+	uv run fuelcast doe
 
 dashboard:
 	uv run fuelcast dashboard

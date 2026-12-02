@@ -29,9 +29,13 @@ def _md(headers: list[str], rows: list[list], align: str | None = None) -> str:
     return "\n".join(lines)
 
 
-def _source_note(doe_loaded: bool) -> list[str]:
-    if doe_loaded:
-        return ["> Trained and scored on **official DOE adjustments** (`data/doe_adjustments.csv`).", ""]
+def _source_note(doe: dict) -> list[str]:
+    if doe["weeks"]:
+        return [
+            f"> **{doe['weeks']} weeks** use official DOE adjustments from DOE's weekly Oil Monitor ({date_text(doe['first'])} to {date_text(doe['last'])}). "
+            "Earlier weeks use adjustments estimated from market prices.",
+            "",
+        ]
     return [
         "> ⚠ **Data note:** no official DOE history was supplied. The model is trained and scored on **estimated** adjustments computed from market prices, so accuracy figures are optimistic.",
         "",
@@ -54,6 +58,9 @@ def evaluation_sections(metrics: pd.DataFrame, analysis: dict) -> list[str]:
     lines = ["## Walk-forward evaluation", "", f"Each of the last {int(allw['n'].iloc[0])} weeks was predicted using only earlier weeks.", "", _metrics(allw), ""]
     if not shock.empty:
         lines += [f"### Shock weeks only ({int(shock['n'].iloc[0])} weeks)", "", _metrics(shock), ""]
+    official = metrics[metrics["subset"] == "doe"]
+    if not official.empty:
+        lines += [f"### Scored against official DOE figures only ({int(official['n'].iloc[0])} weeks)", "", _metrics(official), ""]
 
     bc = analysis["baseline_comparison"]
     rows = [
@@ -109,7 +116,7 @@ def evaluation_sections(metrics: pd.DataFrame, analysis: dict) -> list[str]:
 def write_evaluation_report(res: dict) -> str:
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     lines = ["# Diesel Forecast Evaluation", "", f"_Generated {datetime.now():%B %d, %Y %H:%M}_", ""]
-    lines += _source_note(res["doe_loaded"])
+    lines += _source_note(res["doe"])
     lines += evaluation_sections(res["metrics"], res["analysis"])
     path = REPORT_DIR / "evaluation.md"
     path.write_text("\n".join(lines))
@@ -121,7 +128,7 @@ def write_report(res: dict) -> str:
     fc = res["forecasts"].iloc[0]
     label = DIRECTION_STYLE[fc["direction"]][0]
     lines = [f"# Diesel Price Adjustment Forecast — {date_text(fc['effective_date'])}", "", f"_Generated {datetime.now():%B %d, %Y %H:%M}_", ""]
-    lines += _source_note(res["doe_loaded"])
+    lines += _source_note(res["doe"])
 
     shock = fc["shock_reason"] if isinstance(fc["shock_reason"], str) else None
     lines += [

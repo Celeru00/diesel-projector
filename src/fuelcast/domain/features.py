@@ -86,6 +86,7 @@ def fuel_frame(cycles: pd.DataFrame, fuel: str, doe: pd.DataFrame | None = None,
     proxy = pd.Series(round_tick(cycles[f"{fuel}__proxy_adjustment"]), index=cycles.index)
     proxy[~cycles["window_complete"]] = np.nan
     out["target"] = proxy
+    out["estimate"] = proxy
     out["target_source"] = np.where(proxy.notna(), "proxy", "none")
     if doe is not None and fuel in doe:
         actual = doe.set_index("effective_date")[fuel].reindex(out.index)

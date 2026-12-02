@@ -19,7 +19,7 @@ def _show_analysis(res: dict) -> None:
 def cmd_run(args) -> None:
     with display.console.status("Running pipeline: ingest → clean → features → evaluate → forecast → advise → stress test…"):
         res = pipeline.run_all(offline=args.offline, shock_override=args.shock, evaluate=not args.skip_eval, stress=not args.skip_stress)
-    display.show_banner(res["doe_loaded"])
+    display.show_banner(res["doe"])
     display.show_cleaning(res["clean_report"])
     if res["metrics"] is not None:
         _show_analysis(res)
@@ -33,7 +33,7 @@ def cmd_run(args) -> None:
 def cmd_evaluate(args) -> None:
     with display.console.status("Running walk-forward evaluation…"):
         res = pipeline.run_evaluation(offline=args.offline)
-    display.show_banner(res["doe_loaded"])
+    display.show_banner(res["doe"])
     _show_analysis(res)
     display.show_saved([write_evaluation_report(res)])
 
@@ -52,6 +52,15 @@ def cmd_advise(args) -> None:
     }
     a = advise(pred, args.persona, liters_per_week=args.liters, shock_reason=args.shock)
     display.console.print(display.advice_panel(asdict(a)))
+
+
+def cmd_doe(args) -> None:
+    from fuelcast.infrastructure.doe_scraper import merge_into_csv, scrape
+
+    with display.console.status("Downloading DOE Oil Monitor reports…"):
+        result = scrape()
+        merged = merge_into_csv(result.rows)
+    display.show_doe(result.rows, merged, result.skipped)
 
 
 def cmd_dashboard(args) -> None:
@@ -83,6 +92,8 @@ def main(argv=None) -> None:
     a.add_argument("--liters", type=float, help="Weekly diesel use in liters")
     a.add_argument("--shock", help="Force the shock override with this reason")
     a.set_defaults(func=cmd_advise)
+    o = sub.add_parser("doe", help="Download DOE's weekly Oil Monitor reports and update data/doe_adjustments.csv")
+    o.set_defaults(func=cmd_doe)
     d = sub.add_parser("dashboard", help="Open the dashboard window with charts, forecast, evaluation, and the advisor")
     d.add_argument("--browser", action="store_true", help="Open in the web browser instead of a desktop window")
     d.set_defaults(func=cmd_dashboard)

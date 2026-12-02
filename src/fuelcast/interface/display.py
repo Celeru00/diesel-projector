@@ -42,7 +42,7 @@ def table(*columns, title: str | None = None, caption: str | None = None) -> Tab
     return t
 
 
-def show_banner(doe_loaded: bool) -> None:
+def show_banner(doe: dict) -> None:
     console.print(
         Panel(
             Text.assemble(("Diesel Price Adjustment Predictor & Advisor\n", "bold"), ("Weekly Philippine pump price forecast · k-NN + linear regression · rule-based advisor", "dim")),
@@ -50,7 +50,10 @@ def show_banner(doe_loaded: bool) -> None:
             box=box.ROUNDED,
         )
     )
-    if not doe_loaded:
+    status = doe["status"]
+    if status.get("error"):
+        console.print(f"[yellow]Could not refresh DOE Oil Monitor data ({status['error']}). Using the saved file.[/yellow]")
+    if doe["weeks"] == 0:
         console.print(
             Panel(
                 "No official DOE history found ([bold]data/doe_adjustments.csv[/bold]).\n"
@@ -58,6 +61,16 @@ def show_banner(doe_loaded: bool) -> None:
                 title="⚠ Data note",
                 title_align="left",
                 border_style="yellow",
+            )
+        )
+    else:
+        console.print(
+            Panel(
+                f"[bold]{doe['weeks']}[/bold] weeks use official DOE adjustments from DOE's weekly Oil Monitor "
+                f"({date_text(doe['first'])} to {date_text(doe['last'])}). Earlier weeks use adjustments estimated from market prices.",
+                title="Data note",
+                title_align="left",
+                border_style="cyan",
             )
         )
 
@@ -102,6 +115,9 @@ def show_metrics(metrics: pd.DataFrame) -> None:
     shock = metrics[metrics["subset"] == "shock"]
     if not shock.empty:
         console.print(_metrics_table(shock, title=f"Shock weeks only ({int(shock['n'].iloc[0])} weeks)"))
+    official = metrics[metrics["subset"] == "doe"]
+    if not official.empty:
+        console.print(_metrics_table(official, title=f"Scored against official DOE figures only ({int(official['n'].iloc[0])} weeks)"))
 
 
 def show_baselines(bc: pd.DataFrame) -> None:
@@ -249,3 +265,15 @@ def show_explain(e: dict) -> None:
         r.add_row(FEATURE_LABELS.get(k, (k,))[0], signed(v, 3), Text(bar, style="green" if v > 0 else "red"))
     console.print(r)
     console.print("[dim]Standardized coefficients: change in forecast (₱/L) for a one-standard-deviation change in the feature.[/dim]")
+
+
+def show_doe(scraped: pd.DataFrame, merged: pd.DataFrame, skipped: list[str]) -> None:
+    section("Official DOE diesel adjustments (Oil Monitor)")
+    t = table("Effective", ("Diesel", "right"), ("Range reported", "right"), "Source")
+    for r in merged.itertuples(index=False):
+        rng = "" if pd.isna(r.diesel_low) or r.diesel_low == r.diesel_high else f"{peso(r.diesel_low)} to {peso(r.diesel_high)}"
+        t.add_row(date_text(r.effective_date), peso(r.diesel), rng, str(r.source))
+    console.print(t)
+    console.print(f"[dim]{len(scraped)} weeks read from DOE's Oil Monitor; {len(merged)} weeks saved to data/doe_adjustments.csv.[/dim]")
+    for s in skipped:
+        console.print(f"[yellow]Skipped {s}[/yellow]")

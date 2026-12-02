@@ -71,12 +71,14 @@ def metrics(bt: pd.DataFrame) -> dict:
     return out
 
 
-def summarize(bt: pd.DataFrame, shock_mask: pd.Series | None = None) -> pd.DataFrame:
+def summarize(bt: pd.DataFrame, shock_mask: pd.Series | None = None, doe_mask: pd.Series | None = None) -> pd.DataFrame:
     rows = []
     for m, g in bt.groupby("model", sort=False):
         rows.append({"model": m, "subset": "all", **metrics(g)})
-        if shock_mask is not None:
-            s = g[shock_mask.loc[g.index]]
+        for name, mask in (("shock", shock_mask), ("doe", doe_mask)):
+            if mask is None:
+                continue
+            s = g[mask.loc[g.index]]
             if len(s):
-                rows.append({"model": m, "subset": "shock", **metrics(s)})
+                rows.append({"model": m, "subset": name, **metrics(s)})
     return pd.DataFrame(rows)
