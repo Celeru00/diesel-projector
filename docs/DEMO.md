@@ -58,7 +58,8 @@ Then go to the **What if?** tab and try these:
 
 ## 6. Evaluation (2 min, Past weeks, then Technical details tab)
 
-- **Past weeks** shows the evaluation in plain terms: our forecast got the direction right about **8 out of 10** weeks, compared with about **5 out of 10** for both simple guesses (the persistence and majority-class baselines). On average, it was off by about **₱0.81 per liter**.
+- **Checked against DOE's official announcements** (Past weeks tab): our system reads DOE's weekly Oil Monitor reports automatically. For the 20 weeks DOE has posted, our forecast got the direction right in 17, and was off by about ₱1.78 per liter on average. This is the "versus official DOE updates" evaluation from our proposal.
+- **Past weeks** also shows the evaluation in plain terms: our forecast got the direction right about **8 out of 10** weeks, compared with about **5 out of 10** for both simple guesses (the persistence and majority-class baselines). On average, it was off by about **₱0.81 per liter**.
 - **Our forecasts vs what actually happened:** the two lines stay close, and most actual values fall inside the shaded range.
 - On **Technical details**, show the full table with directional accuracy, precision, recall, MAE, and RMSE, the significance tests, and the failure analysis. The weakest case is when prices turn around after Tuesday (9%), because our forecast is made before the rest of the week happens.
 
@@ -72,7 +73,7 @@ The table **What if world prices suddenly changed this week?** comes from re-run
 
 ## 8. Limitations (1 min, no screen)
 
-1. We still don't have DOE's official history, so we are measuring accuracy against estimated adjustments. The real accuracy will likely be lower.
+1. DOE's website only has its weekly reports from July 2026 onward, so only 20 weeks use official figures. Older weeks use our estimates, which tend to overshoot in big weeks, so the all-weeks accuracy is optimistic.
 2. MOPS data is paid, so we used NYMEX diesel futures instead.
 3. Because we forecast a week ahead, we can't see price reversals later in the week.
 

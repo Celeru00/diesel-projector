@@ -43,7 +43,9 @@ sqlite3 data/fuelcast.db ".tables"
 ### Getting the data (1 min)
 
 - [market_data.py](../src/fuelcast/infrastructure/market_data.py): `fetch_yahoo()` (line 12) downloads one daily price series. `fetch_market()` (line 31) downloads all three and saves a copy, so we can run offline.
-- [doe.py](../src/fuelcast/infrastructure/doe.py): `load_doe()` (line 6) reads the DOE file if it exists. It checks that every date is a Tuesday and every value is a number. Right now there's no file, so it returns nothing and we fall back to estimated adjustments.
+- [doe_scraper.py](../src/fuelcast/infrastructure/doe_scraper.py): downloads DOE's weekly Oil Monitor PDFs from doe.gov.ph and saves the official diesel changes to `data/doe_adjustments.csv`. Run it alone with `make doe`. It also runs automatically on an online `make run`.
+- [doe_parser.py](../src/fuelcast/domain/doe_parser.py): reads the diesel figure out of each report's text. DOE words it a few different ways ("Php 2.60/L for diesel", "Php10.00 – Php10.68/L for diesel", "Meanwhile, … diesel decreased by…"), and the parser handles all of them.
+- [doe.py](../src/fuelcast/infrastructure/doe.py): `load_doe()` (line 6) reads the saved file and checks that every date is a Tuesday and every value is a number. Weeks with official figures replace our estimates; older weeks keep the estimates.
 
 ### Cleaning (1 min)
 
