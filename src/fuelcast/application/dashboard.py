@@ -8,7 +8,7 @@ from fuelcast.infrastructure import database as db
 from fuelcast.infrastructure.artifacts import model_path
 
 REQUIRED = ("market_daily", "features_diesel", "forecasts", "advice")
-OPTIONAL = ("backtest_diesel", "metrics", "baseline_comparison", "failure_breakdown", "failure_cases", "stress_tests")
+OPTIONAL = ("backtest_diesel", "metrics", "baseline_comparison", "failure_breakdown", "failure_cases", "stress_tests", "doe_check")
 
 
 def has_results() -> bool:
@@ -21,6 +21,11 @@ def _read(name: str, available: set[str], **kw) -> pd.DataFrame | None:
 
 def _advice(df: pd.DataFrame) -> list[dict]:
     return [{**r, "actions": json.loads(r["actions"]), "facts": json.loads(r["facts"]), "trace": json.loads(r["trace"])} for r in df.to_dict("records")]
+
+
+def _doe_summary(features: pd.DataFrame) -> dict:
+    weeks = features.index[features["target_source"] == "doe"]
+    return {"weeks": len(weeks), "first": weeks.min() if len(weeks) else None, "last": weeks.max() if len(weeks) else None}
 
 
 def load_dashboard() -> dict | None:
@@ -43,5 +48,6 @@ def load_dashboard() -> dict | None:
         "failure_cases": _read("failure_cases", available, parse_dates=["effective_date"]),
         "stress": _read("stress_tests", available),
         "explain": explain(FUEL),
-        "doe_loaded": bool((features["target_source"] == "doe").any()),
+        "doe_check": _read("doe_check", available, parse_dates=["effective_date"]),
+        "doe": _doe_summary(features),
     }

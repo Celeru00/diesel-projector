@@ -49,14 +49,20 @@ def direction_word(x: float) -> str:
 
 def adjustments_chart(features: pd.DataFrame, forecast: pd.Series, weeks: int = 26) -> go.Figure:
     hist = features["target"].dropna().iloc[-weeks:]
+    official = (features["target_source"].reindex(hist.index) == "doe").to_numpy()
     labels = [d.strftime("%b %d").replace(" 0", " ") for d in hist.index]
+    source = ["Official DOE figure" if o else "Our estimate from world prices" for o in official]
     fig = go.Figure()
     fig.add_bar(
         x=labels,
         y=hist.values,
-        marker=dict(color=[sign_color(v) for v in hist.values], line=dict(color=SURFACE, width=2)),
-        customdata=[[direction_word(v), signed_peso(v), d.strftime("%a, %b %d, %Y")] for v, d in zip(hist.values, hist.index, strict=True)],
-        hovertemplate="%{customdata[2]}<br><b>%{customdata[0]} of %{customdata[1]} per liter</b><extra></extra>",
+        marker=dict(
+            color=[sign_color(v) for v in hist.values],
+            line=dict(color=SURFACE, width=2),
+            pattern=dict(shape=["" if o else "/" for o in official], fgcolor=SURFACE, size=6, solidity=0.3),
+        ),
+        customdata=[[direction_word(v), signed_peso(v), d.strftime("%a, %b %d, %Y"), src] for v, d, src in zip(hist.values, hist.index, source, strict=True)],
+        hovertemplate="%{customdata[2]}<br><b>%{customdata[0]} of %{customdata[1]} per liter</b><br>%{customdata[3]}<extra></extra>",
         name="Actual",
     )
     eff = pd.Timestamp(forecast["effective_date"])
@@ -252,6 +258,33 @@ def stress_chart(stress: pd.DataFrame) -> go.Figure:
     fig.update_xaxes(title_text="Forecast adjustment (₱/L)", tickprefix="₱", showgrid=True, gridcolor=GRID)
     fig.update_yaxes(autorange="reversed", showgrid=False)
     return _layout(fig, height=300)
+
+
+def doe_check_chart(check: pd.DataFrame) -> go.Figure:
+    c = check.sort_values("effective_date")
+    labels = [d.strftime("%b %d").replace(" 0", " ") for d in c["effective_date"]]
+    fig = go.Figure()
+    fig.add_bar(
+        x=labels,
+        y=c["doe"],
+        name="DOE's official change",
+        marker=dict(color=[sign_color(v) for v in c["doe"]], line=dict(color=SURFACE, width=2)),
+        customdata=[[direction_word(v), signed_peso(v)] for v in c["doe"]],
+        hovertemplate="DOE: <b>%{customdata[0]} of %{customdata[1]}</b> per liter<extra></extra>",
+    )
+    fig.add_scatter(
+        x=labels,
+        y=c["forecast"],
+        mode="markers",
+        name="Our forecast, made a week before",
+        marker=dict(symbol="diamond", size=12, color=INK, line=dict(color=SURFACE, width=2)),
+        customdata=[[signed_peso(v)] for v in c["forecast"]],
+        hovertemplate="Our forecast: <b>%{customdata[0]}</b> per liter<extra></extra>",
+    )
+    fig.add_hline(y=0, line=dict(color=AXIS, width=1))
+    fig.update_yaxes(title_text="Change (₱ per liter)", tickprefix="₱")
+    fig.update_xaxes(type="category", tickangle=-45)
+    return _layout(fig, height=360, legend=True, hovermode="x unified")
 
 
 def accuracy_chart(metrics: pd.DataFrame) -> go.Figure:

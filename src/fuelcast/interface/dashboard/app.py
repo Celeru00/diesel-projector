@@ -7,6 +7,7 @@ import streamlit as st
 from fuelcast.application import pipeline
 from fuelcast.application.dashboard import load_dashboard
 from fuelcast.domain.advisor import PERSONAS, advise
+from fuelcast.domain.features import direction
 from fuelcast.interface.dashboard import charts
 from fuelcast.interface.labels import (
     BASELINES,
@@ -129,7 +130,9 @@ def sidebar(d: dict | None) -> None:
         if d is not None:
             f = d["forecast"]
             st.markdown(f"**Next price change:** {date_text(f['effective_date'])}  \n**Prices last updated:** {date_text(d['market'].index.max())}")
-        if st.button("Get the latest prices", type="primary", width="stretch"):
+            if d["doe"]["weeks"]:
+                st.markdown(f"**Latest DOE announcement used:** {date_text(d['doe']['last'])}")
+        if st.button("Get the latest prices", type="primary", width="stretch", help="Downloads world prices and DOE's latest weekly announcements, then updates the forecast"):
             _run(offline=False)
         with st.expander("No internet?"):
             st.caption("Update the forecast using the prices already saved on this computer.")
@@ -264,11 +267,30 @@ def tab_prices(d: dict) -> None:
         st.plotly_chart(charts.price_chart(market, "usdphp", charts.SERIES["usdphp"], "₱ per $1", start), theme=None, config=PLOT_CONFIG)
 
 
+def doe_check_section(d: dict) -> None:
+    c = d["doe_check"]
+    if c is None or c.empty:
+        return
+    c = c.dropna(subset=["doe", "forecast"])
+    if c.empty:
+        return
+    right = int((direction(c["doe"].to_numpy()) == direction(c["forecast"].to_numpy())).sum())
+    off = (c["forecast"] - c["doe"]).abs().mean()
+    st.markdown("#### Checked against DOE's official announcements")
+    st.caption("DOE publishes the official price change every week. Here is how our forecasts, each made a week before, compare with what DOE actually announced.")
+    a, b = st.columns(2)
+    a.metric("Direction (up or down) right", f"{right} of {len(c)} weeks", border=True)
+    b.metric("Off by, on average", f"{_money(off)} per liter", border=True)
+    st.plotly_chart(charts.doe_check_chart(c), theme=None, config=PLOT_CONFIG)
+
+
 def tab_history(d: dict) -> None:
     f = d["forecast"]
     st.markdown("#### Diesel price changes in the past 6 months")
-    st.caption("Each bar is one Tuesday. Red bars are price hikes, blue bars are rollbacks. The faded bar at the end is our forecast for next Tuesday.")
+    note = " Solid bars are DOE's official figures. Striped bars are our estimates from world prices, for weeks before we had DOE's records." if d["doe"]["weeks"] else ""
+    st.caption("Each bar is one Tuesday. Red bars are price hikes, blue bars are rollbacks. The faded bar at the end is our forecast for next Tuesday." + note)
     st.plotly_chart(charts.adjustments_chart(d["features"], f), theme=None, config=PLOT_CONFIG)
+    doe_check_section(d)
     if d["metrics"] is None or d["backtest"] is None:
         return
     st.markdown("#### How often are our forecasts right?")
@@ -323,10 +345,31 @@ def tab_what_if(d: dict) -> None:
     st.dataframe(pd.DataFrame(rows), hide_index=True)
 
 
+def _metrics_frame(m: pd.DataFrame) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "Model": m["model"].map(MODEL_LABELS),
+            "Directional accuracy": m["directional_accuracy"].map(pct),
+            "Precision": m["macro_precision"].map(lambda x: f"{x:.2f}"),
+            "Recall": m["macro_recall"].map(lambda x: f"{x:.2f}"),
+            "MAE (₱/L)": m["mae"].map(lambda x: f"{x:.2f}"),
+            "RMSE (₱/L)": m["rmse"].map(lambda x: f"{x:.2f}"),
+        }
+    )
+
+
 def tab_technical(d: dict) -> None:
     st.markdown("#### Technical details")
     st.caption("For our teachers and anyone curious about how the forecast works. Regular users can skip this tab.")
-    if not d["doe_loaded"]:
+    doe = d["doe"]
+    if doe["weeks"]:
+        st.info(
+            f"{doe['weeks']} weeks ({date_text(doe['first'])} to {date_text(doe['last'])}) use official DOE adjustments, read from DOE's weekly Oil Monitor reports."
+            " Earlier weeks use adjustments estimated from market prices, so the all-weeks accuracy below is likely higher than it would be against official figures."
+            " The table scored on official DOE weeks only is the fairest measure.",
+            icon="ℹ️",
+        )
+    else:
         st.warning(
             "We don't have DOE's official price history yet, so the model is trained and tested on adjustments estimated from market prices."
             " The accuracy below is likely higher than it would be against the official figures.",
@@ -360,19 +403,27 @@ def tab_technical(d: dict) -> None:
     m = d["metrics"]
     allw = m[m["subset"] == "all"]
     st.markdown(f"##### Walk-forward evaluation ({int(allw['n'].iloc[0])} weeks) vs the proposal's baselines")
-    st.dataframe(
-        pd.DataFrame(
-            {
-                "Model": allw["model"].map(MODEL_LABELS),
-                "Directional accuracy": allw["directional_accuracy"].map(pct),
-                "Precision": allw["macro_precision"].map(lambda x: f"{x:.2f}"),
-                "Recall": allw["macro_recall"].map(lambda x: f"{x:.2f}"),
-                "MAE (₱/L)": allw["mae"].map(lambda x: f"{x:.2f}"),
-                "RMSE (₱/L)": allw["rmse"].map(lambda x: f"{x:.2f}"),
-            }
-        ),
-        hide_index=True,
-    )
+    st.dataframe(_metrics_frame(allw), hide_index=True)
+    official = m[m["subset"] == "doe"]
+    if not official.empty:
+        st.markdown(f"##### Scored against official DOE figures only ({int(official['n'].iloc[0])} weeks)")
+        st.dataframe(_metrics_frame(official), hide_index=True)
+    c = d["doe_check"]
+    if c is not None and not c.empty:
+        with st.expander("Official DOE figures vs our estimated targets and forecasts"):
+            gap = (c["estimate"] - c["doe"]).abs().mean()
+            st.caption(f"Our estimate from world prices was off from DOE's official figure by ₱{gap:.2f}/L on average.")
+            st.dataframe(
+                pd.DataFrame(
+                    {
+                        "Effective": c["effective_date"].dt.strftime("%Y-%m-%d"),
+                        "DOE official": c["doe"].map(peso),
+                        "Our estimate": c["estimate"].map(peso),
+                        "Hybrid forecast": c["forecast"].map(peso),
+                    }
+                ),
+                hide_index=True,
+            )
     bc = d["baseline_comparison"]
     bc = bc[~bc["model"].isin(BASELINES)]
     st.caption(

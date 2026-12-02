@@ -76,6 +76,20 @@ def test_evaluation_charts():
     assert list(bars.data[0].x) == ["Hybrid", "Persistence"]
 
 
+def test_doe_check_chart():
+    check = pd.DataFrame({"effective_date": pd.to_datetime(["2026-11-17", "2026-11-24"]), "doe": [-3.8, -2.6], "estimate": [-3.05, -3.4], "forecast": [-4.0, -0.75]})
+    fig = charts.doe_check_chart(check)
+    assert list(fig.data[0].y) == [-3.8, -2.6]
+    assert list(fig.data[1].y) == [-4.0, -0.75]
+
+
+def test_history_chart_marks_estimated_weeks(frames, forecast):
+    frame = frames["diesel"].copy()
+    frame.loc[frame["target"].dropna().index[-3:], "target_source"] = "doe"
+    shapes = list(charts.adjustments_chart(frame, forecast, weeks=6).data[0].marker.pattern.shape)
+    assert shapes == ["/", "/", "/", "", "", ""]
+
+
 def test_stress_chart():
     stress = pd.DataFrame({"scenario": ["baseline", "brent_spike_15"], "pred": [-1.0, 2.0], "low": [-1.5, 1.0], "high": [-0.5, 3.0]})
     fig = charts.stress_chart(stress)
